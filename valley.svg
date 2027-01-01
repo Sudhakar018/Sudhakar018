@@ -152,7 +152,7 @@
   <!-- Window Sill & Live Weather Wooden Plaque -->
   <rect x="28" y="252" width="548" height="12" rx="2" fill="#7c563b" stroke="#261910" stroke-width="1.5"/>
   <rect x="44" y="268" width="186" height="22" rx="4" fill="#2b1e15" stroke="#8a6244" stroke-width="1.2"/>
-  <text x="137" y="282.5" text-anchor="middle" fill="#eddab7" font-size="9.5" font-weight="bold" font-family="monospace">CHENNAI • 25°C • SOFT CLOUDS</text>
+  <text x="137" y="282.5" text-anchor="middle" fill="#eddab7" font-size="9.5" font-weight="bold" font-family="monospace">Japan~Tokyo • 25°C • SOFT CLOUDS</text>
 
   <!-- Right Cabin Wall: Hanging Dried Herbs -->
   <g transform="translate(604, 88)">
