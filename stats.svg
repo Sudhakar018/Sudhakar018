@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 72" width="900" height="72">
+  <rect x="0.5" y="0.5" width="899" height="71" rx="10" fill="#11151c" stroke="#30363d"/>
+  <rect x="14" y="1" width="872" height="1.5" fill="#d9a75a" opacity="0.35"/>
+  <text x="125" y="35" text-anchor="middle" fill="#f0e6d2" font-size="18" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">19</text><text x="125" y="52" text-anchor="middle" fill="#9c8f7a" font-size="10" letter-spacing="1.2" font-family="monospace">COMMITS (1Y)</text><text x="342" y="35" text-anchor="middle" fill="#f0e6d2" font-size="18" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">5</text><text x="342" y="52" text-anchor="middle" fill="#9c8f7a" font-size="10" letter-spacing="1.2" font-family="monospace">PULL REQUESTS</text><text x="558" y="35" text-anchor="middle" fill="#f0e6d2" font-size="18" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">0</text><text x="558" y="52" text-anchor="middle" fill="#9c8f7a" font-size="10" letter-spacing="1.2" font-family="monospace">STARS</text><text x="775" y="35" text-anchor="middle" fill="#f0e6d2" font-size="18" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">2D</text><text x="775" y="52" text-anchor="middle" fill="#9c8f7a" font-size="10" letter-spacing="1.2" font-family="monospace">BEST STREAK</text>
+  <circle cx="233" cy="36" r="2.2" fill="#d9a75a" opacity="0.65"/>
+<circle cx="450" cy="36" r="2.2" fill="#d9a75a" opacity="0.65"/>
+<circle cx="667" cy="36" r="2.2" fill="#d9a75a" opacity="0.65"/>
+</svg>
