@@ -1,14 +1,14 @@
-import base64
 import html
-import io
 import json
+import math
 import os
 import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 # ===== CONFIGURE YOUR LOCATION & TAGLINE =====
-CITY = "Chennai"
+CITY = "Tokyo~Japan"
 LAT = 13.0827
 LON = 80.2707
 QUOTE = "Cultivating quiet, reliable software"
@@ -16,12 +16,12 @@ QUOTE = "Cultivating quiet, reliable software"
 
 USERNAME = os.environ.get("GITHUB_USERNAME", "Sudhakar018")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
+W, H = 1200, 514
+NUM_FRAMES = 16
 
 
 def fmt_num(n):
-    if n >= 1000:
-        return f"{n / 1000:.1f}K"
-    return str(n)
+    return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
 
 
 def fetch_json(url, payload=None, github=False):
@@ -67,11 +67,7 @@ def get_github_data():
             contributionsCollection {
               totalCommitContributions
               contributionCalendar {
-                weeks {
-                  contributionDays {
-                    contributionCount
-                  }
-                }
+                weeks { contributionDays { contributionCount } }
               }
             }
             pullRequests { totalCount }
@@ -102,8 +98,7 @@ def get_github_data():
                 for day in week.get("contributionDays", []):
                     if day.get("contributionCount", 0) > 0:
                         cur += 1
-                        if cur > best:
-                            best = cur
+                        best = max(best, cur)
                     else:
                         cur = 0
             stats["streak"] = best
@@ -160,239 +155,219 @@ def get_github_data():
     return stats, commits[:4], top_langs
 
 
-def find_image(base_name):
-    for ext in ("png", "jpg", "jpeg", "webp"):
-        path = f"{base_name}.{ext}"
-        if os.path.exists(path):
-            return path
-    return None
-
-
-def load_bg_data_uri(is_day):
-    path = find_image("day" if is_day else "night") or find_image("day") or find_image("night")
-    if not path:
-        return None
-
-    # Resize & optimize to crisp 900x386 JPEG so GitHub loads the SVG fast
-    try:
-        from PIL import Image
-
-        with Image.open(path) as img:
-            img = img.convert("RGB")
-            img = img.resize((900, 386), Image.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=88, optimize=True)
-            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-            return f"data:image/jpeg;base64,{b64}"
-    except Exception:
-        ext = path.rsplit(".", 1)[-1].lower()
-        mime = "jpeg" if ext in ("jpg", "jpeg") else ext
-        with open(path, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("ascii")
-        return f"data:image/{mime};base64,{b64}"
-
-
-def weather_overlay(code, is_day):
-    if code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99):
-        label = "STORM" if code >= 95 else "RAIN"
-        fx = """
-        <rect x="128" y="40" width="402" height="232" fill="#182738" opacity="0.28"/>
-        <g stroke="#d2e8f7" stroke-width="1.2" opacity="0.65">
-          <line class="rain r1" x1="165" y1="44" x2="154" y2="72"/>
-          <line class="rain r2" x1="215" y1="38" x2="204" y2="66"/>
-          <line class="rain r3" x1="275" y1="48" x2="264" y2="76"/>
-          <line class="rain r1" x1="335" y1="40" x2="324" y2="68"/>
-          <line class="rain r2" x1="395" y1="46" x2="384" y2="74"/>
-          <line class="rain r3" x1="455" y1="42" x2="444" y2="70"/>
-          <line class="rain r1" x1="505" y1="48" x2="494" y2="76"/>
-        </g>"""
-        return label, fx
-
-    if code in (1, 2, 3, 45, 48):
-        label = "MIST" if code in (45, 48) else "SOFT CLOUDS"
-    else:
-        label = "GOLDEN BREEZE" if is_day else "STARRY NIGHT"
-
-    if is_day:
-        # Gentle floating sunlit pollen / golden dust motes
-        fx = """
-        <g fill="#fff4cc">
-          <circle class="mote m1" cx="190" cy="185" r="1.4"/>
-          <circle class="mote m2" cx="255" cy="150" r="1.8"/>
-          <circle class="mote m3" cx="320" cy="195" r="1.3"/>
-          <circle class="mote m1" cx="440" cy="145" r="1.6"/>
-          <circle class="mote m2" cx="495" cy="180" r="1.4"/>
-          <circle class="mote m3" cx="285" cy="235" r="1.2"/>
-        </g>"""
-    else:
-        # Soft glowing fireflies drifting over the dark wheat field
-        fx = """
-        <g fill="#ffe899">
-          <circle class="ff f1" cx="195" cy="215" r="2.2" filter="url(#glow)"/>
-          <circle class="ff f2" cx="268" cy="198" r="2.0" filter="url(#glow)"/>
-          <circle class="ff f3" cx="335" cy="224" r="1.8" filter="url(#glow)"/>
-          <circle class="ff f1" cx="452" cy="202" r="2.1" filter="url(#glow)"/>
-          <circle class="ff f2" cx="498" cy="176" r="1.7" filter="url(#glow)"/>
-          <circle class="ff f3" cx="230" cy="170" r="1.6" filter="url(#glow)"/>
-        </g>"""
-    return label, fx
-
-
-def build_terminal_lines(commits):
-    lines = []
-    y = 247
-    for sha, msg in commits:
-        clean = msg[:22] + ("…" if len(msg) > 22 else "")
-        lines.append(
-            f'<text x="377" y="{y}" font-size="6.4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">'
-            f'<tspan fill="#e0b263">{html.escape(sha)}</tspan> '
-            f'<tspan fill="#d8d4cc">{html.escape(clean)}</tspan></text>'
-        )
-        y += 11.5
-    return "\n".join(lines)
-
-
-def generate_valley_svg(temp, code, is_day, commits):
-    bg_uri = load_bg_data_uri(is_day)
-    label, fx = weather_overlay(code, is_day)
-    commits_svg = build_terminal_lines(commits)
-    weather_text = html.escape(f"{CITY.upper()}  •  {temp}°C  •  {label}")
-    updated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-    bg_tag = (
-        f'<image href="{bg_uri}" x="0" y="0" width="900" height="386" preserveAspectRatio="xMidYMid slice"/>'
-        if bg_uri
-        else '<rect width="900" height="386" fill="#2a1d15"/>'
+def load_font(size, bold=False):
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        ]
     )
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 386" width="900" height="386">
-  <defs>
-    <clipPath id="frame-clip">
-      <rect x="0" y="0" width="900" height="386" rx="14"/>
-    </clipPath>
-    <clipPath id="win-clip">
-      <rect x="130" y="42" width="396" height="226"/>
-    </clipPath>
-    <clipPath id="screen-clip">
-      <rect x="372" y="221" width="138" height="78" rx="2"/>
-    </clipPath>
-    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
-      <feGaussianBlur stdDeviation="2.2" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    <linearGradient id="vignette" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#000000" stop-opacity="0.12"/>
-      <stop offset="78%" stop-color="#000000" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#0d0906" stop-opacity="0.58"/>
-    </linearGradient>
-  </defs>
 
-  <style>
-    @keyframes blink {{ 0%, 49% {{ opacity: 1; }} 50%, 100% {{ opacity: 0; }} }}
-    @keyframes steam {{
-      0% {{ transform: translateY(0px) translateX(0px); opacity: 0; }}
-      35% {{ opacity: 0.55; }}
-      100% {{ transform: translateY(-20px) translateX(4px); opacity: 0; }}
-    }}
-    @keyframes floatZ {{
-      0% {{ transform: translate(0px, 0px); opacity: 0; }}
-      30% {{ opacity: 0.92; }}
-      100% {{ transform: translate(10px, -26px); opacity: 0; }}
-    }}
-    @keyframes firefly {{
-      0%, 100% {{ transform: translate(0px, 0px); opacity: 0.15; }}
-      50% {{ transform: translate(8px, -10px); opacity: 0.95; }}
-    }}
-    @keyframes mote {{
-      0% {{ transform: translate(0px, 0px); opacity: 0; }}
-      50% {{ opacity: 0.7; }}
-      100% {{ transform: translate(14px, -12px); opacity: 0; }}
-    }}
-    @keyframes rainFall {{
-      0% {{ transform: translate(0px, -16px); opacity: 0; }}
-      20% {{ opacity: 0.75; }}
-      100% {{ transform: translate(-24px, 190px); opacity: 0; }}
-    }}
-    .cursor {{ animation: blink 1.1s infinite; }}
-    .s1 {{ animation: steam 3.2s ease-out infinite; }}
-    .s2 {{ animation: steam 3.2s ease-out 1.5s infinite; }}
-    .z1 {{ animation: floatZ 3.8s ease-out infinite; }}
-    .z2 {{ animation: floatZ 3.8s ease-out 1.25s infinite; }}
-    .z3 {{ animation: floatZ 3.8s ease-out 2.5s infinite; }}
-    .ff {{ animation: firefly 4.4s ease-in-out infinite; }}
-    .f2 {{ animation-delay: 1.5s; animation-duration: 5.2s; }}
-    .f3 {{ animation-delay: 2.8s; animation-duration: 3.9s; }}
-    .mote {{ animation: mote 6s ease-in-out infinite; }}
-    .m2 {{ animation-delay: 2s; }}
-    .m3 {{ animation-delay: 4s; }}
-    .rain {{ animation: rainFall 1.15s linear infinite; }}
-    .r2 {{ animation-delay: 0.38s; }}
-    .r3 {{ animation-delay: 0.76s; }}
-  </style>
+def find_bg_image(is_day):
+    exts = (".png", ".jpg", ".jpeg", ".webp")
+    files = sorted(
+        f for f in os.listdir(".")
+        if f.lower().endswith(exts) and not f.lower().startswith(("valley.", "stats."))
+    )
+    preferred = "day" if is_day else "night"
+    fallback = "night" if is_day else "day"
+    for prefix in (preferred, fallback):
+        for f in files:
+            if f.lower().startswith(prefix):
+                return f
+    return files[0] if files else None
 
-  <g clip-path="url(#frame-clip)">
-    <!-- Hand-Painted Vinland Cabin Artwork -->
-    {bg_tag}
 
-    <!-- Live Weather / Firefly / Dust Atmosphere inside Window -->
-    <g clip-path="url(#win-clip)">
-      {fx}
-    </g>
+def weather_label(code, is_day):
+    if code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99):
+        return ("STORM" if code >= 95 else "RAIN"), True
+    if code in (1, 2, 3, 45, 48):
+        return ("MIST" if code in (45, 48) else "SOFT CLOUDS"), False
+    return ("GOLDEN BREEZE" if is_day else "STARRY NIGHT"), False
 
-    <!-- Subtle Cinematic Bottom Vignette -->
-    <rect x="0" y="0" width="900" height="386" fill="url(#vignette)"/>
 
-    <!-- Live Git Terminal Inside Laptop Screen -->
-    <g clip-path="url(#screen-clip)">
-      <rect x="372" y="221" width="138" height="78" fill="#13161a" fill-opacity="0.88"/>
-      <!-- Tiny window dots -->
-      <circle cx="379" cy="227" r="1.5" fill="#d97757" opacity="0.85"/>
-      <circle cx="385" cy="227" r="1.5" fill="#e0b263" opacity="0.85"/>
-      <circle cx="391" cy="227" r="1.5" fill="#8fb573" opacity="0.85"/>
-      <text x="505" y="229" text-anchor="end" fill="#6d7682" font-size="5.5" font-family="monospace">@{html.escape(USERNAME)}</text>
-      <text x="377" y="237" fill="#8fb573" font-size="6.5" font-weight="bold" font-family="ui-monospace, Menlo, Consolas, monospace">$ git log --oneline</text>
-      {commits_svg}
-      <text x="377" y="293" fill="#8fb573" font-size="6.5" font-family="monospace">$</text>
-      <rect class="cursor" x="383" y="287" width="4.2" height="6.8" fill="#e0b263"/>
-    </g>
+def make_rounded_mask(width, height, radius):
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), radius=radius, fill=255)
+    return mask
 
-    <!-- Live Weather Wooden Plaque on Left Sill -->
-    <g transform="translate(52, 275)">
-      <rect x="0" y="0" width="214" height="22" rx="5" fill="#1a120c" fill-opacity="0.86" stroke="#cfa463" stroke-opacity="0.55" stroke-width="1"/>
-      <circle cx="13" cy="11" r="3" fill="{"#f2c56b" if is_day else "#a5c8f0"}"/>
-      <text x="23" y="14.5" fill="#f3e5cc" font-size="8.8" font-weight="600" letter-spacing="0.5" font-family="ui-monospace, Menlo, Consolas, monospace">{weather_text}</text>
-    </g>
 
-    <!-- Animated Coffee Steam above Mug -->
-    <g fill="none" stroke="#f7f1e3" stroke-width="1.5" stroke-linecap="round">
-      <path class="s1" d="M554 282 Q550 274 555 266"/>
-      <path class="s2" d="M562 280 Q566 272 561 264"/>
-    </g>
+def generate_valley_webp(temp, code, is_day, commits):
+    bg_path = find_bg_image(is_day)
+    if bg_path:
+        with Image.open(bg_path) as raw:
+            base = ImageOps.fit(raw.convert("RGB"), (W, H), method=Image.Resampling.LANCZOS)
+    else:
+        base = Image.new("RGB", (W, H), (42, 29, 21))
 
-    <!-- Animated Sleeping Cat Zzz -->
-    <g fill="#f5e7cc" font-family="ui-monospace, Menlo, Consolas, monospace" font-weight="bold">
-      <text class="z1" x="774" y="266" font-size="10">z</text>
-      <text class="z2" x="784" y="256" font-size="12">Z</text>
-      <text class="z3" x="795" y="245" font-size="14">Z</text>
-    </g>
+    label, is_rain = weather_label(code, is_day)
+    weather_text = f"{CITY.upper()}  •  {temp}°C  •  {label}"
+    updated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    footer_text = f"{QUOTE.lower()}  •  updated {updated}  •  weather via open-meteo.com"
 
-    <!-- Subtle Footer -->
-    <text x="450" y="376" text-anchor="middle" fill="#e6d6bc" opacity="0.72" font-size="8.8" letter-spacing="0.4" font-family="ui-monospace, Menlo, Consolas, monospace">{html.escape(QUOTE.lower())}  •  updated {updated}  •  weather via open-meteo.com</text>
-  </g>
+    f_term_sm = load_font(9, bold=False)
+    f_term = load_font(10, bold=False)
+    f_term_b = load_font(10, bold=True)
+    f_badge = load_font(12, bold=True)
+    f_footer = load_font(11, bold=False)
+    f_z1 = load_font(13, bold=True)
+    f_z2 = load_font(16, bold=True)
+    f_z3 = load_font(19, bold=True)
 
-  <!-- Crisp GitHub-Matched Border -->
-  <rect x="0.5" y="0.5" width="899" height="385" rx="14" fill="none" stroke="#3b332b" stroke-width="1.2"/>
-</svg>
-"""
-    with open("valley.svg", "w", encoding="utf-8") as f:
-        f.write(svg)
+    # Pre-draw static overlays once (bottom gradient, weather plaque, laptop terminal)
+    static_base = base.copy()
+    sd = ImageDraw.Draw(static_base, "RGBA")
+
+    # Subtle bottom dark gradient so footer reads cleanly
+    for dy in range(56):
+        alpha = int(165 * (dy / 55) ** 1.4)
+        y = H - 56 + dy
+        sd.line((0, y, W, y), fill=(13, 9, 6, alpha))
+
+    # Subtle rainy dim inside open window if raining
+    if is_rain:
+        sd.rectangle((182, 54, 686, 352), fill=(24, 39, 56, 68))
+
+    # Live Weather Plaque on Left Windowsill
+    bx1, by1, bx2, by2 = 66, 366, 358, 396
+    sd.rounded_rectangle(
+        (bx1, by1, bx2, by2),
+        radius=7,
+        fill=(24, 17, 12, 224),
+        outline=(207, 164, 99, 150),
+        width=1,
+    )
+    dot_col = (242, 197, 107, 255) if is_day else (165, 200, 240, 255)
+    sd.ellipse((bx1 + 12, by1 + 11, bx1 + 20, by1 + 19), fill=dot_col)
+    sd.text((bx1 + 28, by1 + 8), weather_text, font=f_badge, fill=(243, 229, 204, 255))
+
+    # Laptop Screen Live Terminal Box (fitted inside the matte-black bezel)
+    sx1, sy1, sx2, sy2 = 497, 296, 682, 401
+    sd.rounded_rectangle((sx1, sy1, sx2, sy2), radius=3, fill=(19, 22, 26, 232))
+    # Window dots + handle
+    sd.ellipse((sx1 + 7, sy1 + 6, sx1 + 11, sy1 + 10), fill=(217, 119, 87, 230))
+    sd.ellipse((sx1 + 15, sy1 + 6, sx1 + 19, sy1 + 10), fill=(224, 178, 99, 230))
+    sd.ellipse((sx1 + 23, sy1 + 6, sx1 + 27, sy1 + 10), fill=(143, 181, 115, 230))
+    sd.text((sx2 - 7, sy1 + 4), f"@{USERNAME}", font=f_term_sm, fill=(116, 125, 138, 255), anchor="ra")
+
+    sd.text((sx1 + 7, sy1 + 18), "$ git log --oneline", font=f_term_b, fill=(143, 181, 115, 255))
+
+    cy = sy1 + 33
+    for sha, msg in commits[:4]:
+        short_msg = msg[:19] + ("…" if len(msg) > 19 else "")
+        sd.text((sx1 + 7, cy), sha, font=f_term, fill=(224, 178, 99, 255))
+        sd.text((sx1 + 48, cy), short_msg, font=f_term, fill=(222, 218, 210, 255))
+        cy += 14
+
+    sd.text((sx1 + 7, sy2 - 15), "$", font=f_term_b, fill=(143, 181, 115, 255))
+
+    # Footer caption
+    sd.text((W // 2, H - 18), footer_text, font=f_footer, fill=(235, 219, 192, 195), anchor="mm")
+
+    mask = make_rounded_mask(W, H, 18)
+    canvas_bg = Image.new("RGB", (W, H), (13, 17, 23))
+
+    # Particle seeds (x, y, phase_offset, size)
+    fireflies = [
+        (250, 285, 0.00, 3.0),
+        (345, 260, 0.28, 2.6),
+        (430, 305, 0.52, 2.4),
+        (595, 272, 0.74, 2.8),
+        (652, 235, 0.16, 2.2),
+        (300, 225, 0.62, 2.2),
+    ]
+    raindrops = [
+        (215, 0.05), (275, 0.38), (340, 0.71), (410, 0.19),
+        (475, 0.54), (540, 0.86), (605, 0.31), (660, 0.64),
+    ]
+
+    frames = []
+    for i in range(NUM_FRAMES):
+        t = i / NUM_FRAMES
+        frame = static_base.copy()
+        d = ImageDraw.Draw(frame, "RGBA")
+
+        # 1. Blinking cursor in laptop terminal
+        if i % 8 < 5:
+            d.rectangle((sx1 + 17, sy2 - 14, sx1 + 23, sy2 - 5), fill=(224, 178, 99, 255))
+
+        # 2. Animated Window Atmosphere (Rain / Fireflies / Golden Sun Dust)
+        if is_rain:
+            for rx, off in raindrops:
+                p = (t + off) % 1.0
+                y1 = 62 + p * 255
+                x1 = rx - p * 34
+                alpha = int(175 * math.sin(math.pi * p))
+                d.line((x1, y1, x1 - 8, y1 + 24), fill=(210, 232, 248, alpha), width=2)
+        elif not is_day:
+            for fx, fy, off, r in fireflies:
+                ang = 2 * math.pi * ((t + off) % 1.0)
+                px = fx + math.sin(ang) * 11
+                py = fy + math.cos(ang * 2) * 6
+                glow = 0.25 + 0.75 * (0.5 + 0.5 * math.sin(ang))
+                d.ellipse((px - r * 3, py - r * 3, px + r * 3, py + r * 3), fill=(255, 224, 130, int(45 * glow)))
+                d.ellipse((px - r * 1.6, py - r * 1.6, px + r * 1.6, py + r * 1.6), fill=(255, 236, 165, int(120 * glow)))
+                d.ellipse((px - r, py - r, px + r, py + r), fill=(255, 248, 210, int(235 * glow)))
+        else:
+            for fx, fy, off, r in fireflies:
+                p = (t + off) % 1.0
+                px = fx + p * 18
+                py = fy - 45 - p * 14
+                alpha = int(145 * math.sin(math.pi * p))
+                d.ellipse((px - r, py - r, px + r, py + r), fill=(255, 246, 208, alpha))
+
+        # 3. Rising Coffee Mug Steam
+        for s_off, sx in ((0.0, 738), (0.5, 748)):
+            p = (t + s_off) % 1.0
+            alpha = int(135 * math.sin(math.pi * p))
+            sy = 374 - p * 34
+            sway = math.sin(2 * math.pi * p) * 4
+            d.line(
+                [(sx + sway, sy), (sx - sway * 0.7, sy - 10), (sx + sway * 0.5, sy - 20)],
+                fill=(250, 244, 232, alpha),
+                width=2,
+            )
+
+        # 4. Floating Sleeping Cat Zzz
+        for z_char, z_font, z_off, zx_base in (("z", f_z1, 0.0, 1028), ("Z", f_z2, 0.33, 1040), ("Z", f_z3, 0.66, 1052)):
+            p = (t + z_off) % 1.0
+            alpha = int(225 * math.sin(math.pi * p))
+            zx = zx_base + p * 18
+            zy = 352 - p * 44
+            d.text((zx, zy), z_char, font=z_font, fill=(247, 233, 206, alpha))
+
+        # Apply clean rounded corners + subtle border matching GitHub dark UI
+        out = canvas_bg.copy()
+        out.paste(frame, (0, 0), mask)
+        ImageDraw.Draw(out).rounded_rectangle((0, 0, W - 1, H - 1), radius=18, outline=(59, 51, 43), width=2)
+        frames.append(out)
+
+    frames[0].save(
+        "valley.webp",
+        format="WEBP",
+        save_all=True,
+        append_images=frames[1:],
+        duration=140,
+        loop=0,
+        quality=86,
+        method=4,
+    )
 
 
 def generate_stats_svg(stats, top_langs):
-    # Clean warm-amber SVG icons + values
     cards = [
         (
             122,
@@ -434,8 +409,6 @@ def generate_stats_svg(stats, top_langs):
         f'<line x1="{dx}" y1="18" x2="{dx}" y2="48" stroke="#30363d" stroke-width="1"/>'
         for dx in (225, 444, 663)
     )
-
-    # Bottom language & motto strip
     lang_str = "  •  ".join(top_langs[:4])
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 94" width="900" height="94">
@@ -450,14 +423,10 @@ def generate_stats_svg(stats, top_langs):
       <stop offset="100%" stop-color="#d9a75a" stop-opacity="0"/>
     </linearGradient>
   </defs>
-
   <rect x="0.5" y="0.5" width="899" height="93" rx="12" fill="url(#cardBg)" stroke="#30363d"/>
   <rect x="24" y="1" width="852" height="1.5" fill="url(#topAccent)"/>
-
   {"".join(cells)}
   {dividers}
-
-  <!-- Subtle Bottom Strip -->
   <line x1="22" y1="63" x2="878" y2="63" stroke="#252b34" stroke-width="1"/>
   <text x="28" y="81" fill="#b5a58d" font-size="10" font-style="italic" font-family="Georgia, serif">“I have no enemies.” — {html.escape(QUOTE)}</text>
   <text x="872" y="81" text-anchor="end" fill="#d9a75a" font-size="9.5" letter-spacing="0.6" font-family="ui-monospace, Menlo, Consolas, monospace">CRAFT: {html.escape(lang_str.upper())}</text>
@@ -470,7 +439,7 @@ def generate_stats_svg(stats, top_langs):
 def main():
     temp, code, is_day = get_weather()
     stats, commits, top_langs = get_github_data()
-    generate_valley_svg(temp, code, is_day, commits)
+    generate_valley_webp(temp, code, is_day, commits)
     generate_stats_svg(stats, top_langs)
 
 
